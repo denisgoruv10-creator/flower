@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Люблю тебя</title>
+<link href="https://fonts.googleapis.com/css2?family=Lobster&display=swap" rel="stylesheet">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0d0518}
+  canvas{position:fixed;inset:0;width:100%;height:100%}
+  #c{touch-action:manipulation;cursor:pointer}
+  #glow{pointer-events:none;filter:blur(9px);mix-blend-mode:screen;opacity:.85}
+  #love{position:fixed;left:0;right:0;bottom:calc(3vh + env(safe-area-inset-bottom,0px));
+    text-align:center;pointer-events:none;color:#f0d6ff;
+    font:clamp(40px,min(14vw,9vh),90px)/1.1 'Lobster',cursive;
+    text-shadow:0 0 8px #b45cff,0 0 24px #8a2be2;animation:show 2s ease 3.5s both}
+  @keyframes show{from{opacity:0;transform:translateY(24px) scale(.85)}to{opacity:1;transform:none}}
+  #love b{display:block;font-weight:400;font-size:1.15em;color:#fff}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="Фиолетовый цветок из меняющихся букв"></canvas>
+<canvas id="glow" aria-hidden="true"></canvas>
+<div id="love">Люблю тебя<b>♥&#xFE0E;</b></div>
+<script>
+const SETS = [
+  "АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯ♥✿❀✦✧*+@&%#",
+  "♥✿❀✦✧❁✾*+~°•:;",
+  "01<>{}[]/|=#&%$?!"
+].map(s => [...s]);
+
+// Лепестки: от внутреннего слоя к внешнему
+const LAYERS = [
+  {n:5,  len:.36, speed: .30, off:.6, hue:305, light:76},
+  {n:7,  len:.57, speed:-.18, off:.2, hue:290, light:66},
+  {n:9,  len:.79, speed: .10, off:.9, hue:276, light:57},
+  {n:11, len:1,   speed:-.05, off:0,  hue:262, light:50}
+];
+
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const gl = document.getElementById('glow'), gg = gl.getContext('2d');
+const love = document.getElementById('love');
+const hearts = Array.from({length: 18}, () => ({
+  x: Math.random(), p: Math.random(), v: .04 + Math.random() * .06, s: 10 + Math.random() * 14
+}));
+let W, H, S, floor, cells = [], set = 0, start = performance.now(), last = 0;
+const pick = () => SETS[set][Math.random() * SETS[set].length | 0];
+
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = cv.clientWidth; H = cv.clientHeight; floor = love.offsetTop;
+  cv.width = W * d; cv.height = H * d;
+  g.setTransform(d, 0, 0, d, 0, 0);
+  gl.width = W / 3; gl.height = H / 3;
+  S = Math.max(8, Math.min(W, H) / 48);
+  cells = [];
+  for (let y = S / 2; y < H; y += S)
+    for (let x = S / 2; x < W; x += S)
+      cells.push({x, y, ch: pick(), star: Math.random() < .012});
+}
+
+function draw(now) {
+  requestAnimationFrame(draw);
+  if (now - last < 33 || !cells.length) return;
+  last = now;
+
+  const t = (now - start) / 1000, turn = calm ? 0 : t;
+  const ease = x => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+  const bloom = Math.max(.01, ease(t / 2.5));
+  // сначала раскрываются внешние лепестки, потом внутренние
+  const open = LAYERS.map((L, j) => ease((t - (LAYERS.length - 1 - j) * .8) / 3));
+  const cx = W / 2, cy = floor * .49, R = Math.min(W * .68, floor * .5);
+  const breath = 1 + (calm ? 0 : .03 * Math.sin(t * 1.8));
+  const stemX = y => cx + Math.sin((y - cy) * .013 + turn * .7) * S * 1.3;
+  const rate = calm ? .02 : .18; // доля букв, меняющихся за кадр
+
+  g.fillStyle = '#0d0518';
+  g.fillRect(0, 0, W, H);
+  g.font = `bold ${S * 1.15}px 'Trebuchet MS', Verdana, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+
+  cells.forEach((c, i) => {
+    if (Math.random() < rate) c.ch = pick();
+    const dx = c.x - cx, dy = c.y - cy;
+    const r = Math.hypot(dx, dy) / (R * breath), a = Math.atan2(dy, dx);
+    const wave = calm ? 0 : 7 * Math.sin(t * 5 - r * 14);
+    let color, ch = c.ch;
+
+    if (r < .11 * (.35 + .65 * open[0])) { // серединка
+      color = `hsl(46,100%,${76 + wave * 1.5}%)`;
+      ch = '@✦*•'[(i + (t * 8 | 0)) % 4];
+    } else {
+      for (let j = 0; j < LAYERS.length; j++) {
+        const L = LAYERS[j], o = open[j];
+        const p = Math.abs(Math.cos(L.n * (a + L.off + turn * L.speed + (1 - o) * 2.2) / 2));
+        const edge = L.len * (.14 + .86 * o) * (.55 + .45 * Math.pow(p, .55 + (1 - o) * 3));
+        if (r >= edge) continue;
+        const k = r / edge;
+        let light = L.light - 26 + 30 * k + wave;
+        if (k > .87) light = L.light + 22 + wave;  // край лепестка
+        if (p < .16) light -= 16;                  // тень
+        if (p > .98) light += 12;                  // прожилка
+        color = `hsl(${L.hue},95%,${Math.min(92, light)}%)`;
+        break;
+      }
+    }
+
+    if (!color && dy > 0 && c.y < Math.min(floor, cy + (H - cy) * bloom)) { // стебель и листья
+      if (Math.abs(c.x - stemX(c.y)) < S * .9) color = 'hsl(158,40%,42%)';
+      for (const [side, at] of [[-1, 1.12], [1, 1.28]]) {
+        const ly = cy + R * at, lx = stemX(ly) + side * R * .29;
+        const px = c.x - lx, py = c.y - (ly - R * .09), q = side * -.4;
+        const u = px * Math.cos(q) + py * Math.sin(q);
+        const v = py * Math.cos(q) - px * Math.sin(q);
+        if ((u / (R * .31 * bloom)) ** 2 + (v / (R * .11 * bloom)) ** 2 < 1)
+          color = `hsl(158,44%,${Math.abs(v) < S * .6 ? 60 : 36}%)`;
+      }
+    }
+
+    if (!color && c.star) { // мерцающие искры
+      color = `rgba(220,180,255,${.15 + .6 * Math.abs(Math.sin(t * 3 + i))})`;
+      ch = '✦';
+    }
+    if (color) { g.fillStyle = color; g.fillText(ch, c.x, c.y); }
+  });
+
+  // поднимающиеся сердечки
+  g.fillStyle = 'rgba(255,150,235,.6)';
+  hearts.forEach((h, i) => {
+    g.font = `${h.s}px serif`;
+    g.fillText('♥\uFE0E', h.x * W + Math.sin(t * 1.3 + i) * 12, H - ((h.p + turn * h.v) % 1) * H);
+  });
+
+  gg.drawImage(cv, 0, 0, gl.width, gl.height);
+}
+
+// Нажатие: другие символы, цветок распускается заново
+cv.addEventListener('pointerdown', () => {
+  set = (set + 1) % SETS.length;
+  cells.forEach(c => c.ch = pick());
+  start = performance.now();
+  love.style.animation = 'none'; love.offsetWidth; love.style.animation = '';
+});
+
+addEventListener('resize', resize);
+document.fonts.ready.then(resize);
+resize();
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
